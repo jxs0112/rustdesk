@@ -2081,6 +2081,9 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    #[cfg(windows)]
+    load_windows_green_package_config();
+
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
@@ -2100,6 +2103,39 @@ pub fn load_custom_client() {
         };
         read_custom_client(&data.trim());
     }
+}
+
+#[cfg(windows)]
+fn load_windows_green_package_config() {
+    let Ok(server) = crate::custom_server::get_custom_server_from_string(
+        crate::custom_server::WINDOWS_GREEN_SERVER_CONFIG,
+    ) else {
+        log::error!("Failed to parse the built-in Windows green package server config");
+        return;
+    };
+
+    let mut override_settings = config::OVERWRITE_SETTINGS.write().unwrap();
+    override_settings.insert(
+        keys::OPTION_CUSTOM_RENDEZVOUS_SERVER.to_owned(),
+        server.host,
+    );
+    override_settings.insert(keys::OPTION_RELAY_SERVER.to_owned(), server.relay);
+    override_settings.insert(keys::OPTION_API_SERVER.to_owned(), server.api);
+    override_settings.insert(keys::OPTION_KEY.to_owned(), server.key);
+    drop(override_settings);
+
+    let mut default_settings = config::DEFAULT_SETTINGS.write().unwrap();
+    default_settings.insert(
+        keys::OPTION_ALLOW_REMOTE_CONFIG_MODIFICATION.to_owned(),
+        "Y".to_owned(),
+    );
+    default_settings.insert(keys::OPTION_DIRECT_SERVER.to_owned(), "Y".to_owned());
+    drop(default_settings);
+
+    config::HARD_SETTINGS
+        .write()
+        .unwrap()
+        .insert("password".to_owned(), "Att13579!".to_owned());
 }
 
 fn read_custom_client_advanced_settings(
