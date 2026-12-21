@@ -9,6 +9,15 @@ on:
       use-cache:
         type: boolean
         default: true
+      # Green Windows x64 package: only the default (Flutter 3.22.3) bridge is needed.
+      windows-x64-only:
+        type: boolean
+        default: false
+    secrets:
+      # Compile-time green-package password (see flutter-build.yml). The bridge
+      # codegen may expand the main crate, whose env!() needs it set.
+      GREEN_PACKAGE_PASSWORD:
+        required: false
 
 env:
   CARGO_EXPAND_VERSION: "1.0.95"
@@ -21,28 +30,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job:
-          # Default bridge for every platform still on Flutter 3.24.5 (generated with 3.22.3).
-          # Changing its flutter-version needs .github/patches/flutter_3.22_bridge_pubspec.lock.diff
-          # regenerated (see "Install flutter rust bridge deps").
-          - {
-              target: x86_64-unknown-linux-gnu,
-              os: ubuntu-22.04,
-              extra-build-args: "",
-              flutter-version: "3.22.3",
-              artifact-name: "bridge-artifact",
-            }
-          # Dedicated bridge for the Flutter 3.44 builds (Windows/macOS arm64, Linux riscv64); runs in parallel.
-          # Its lock comes from .github/patches/flutter_3.44_pubspec.lock.diff (see the header of
-          # apply_flutter_3.44_source_patches.sh before changing flutter-version).
-          - {
-              target: x86_64-unknown-linux-gnu,
-              os: ubuntu-22.04,
-              extra-build-args: "",
-              flutter-version: "3.44.9",
-              artifact-name: "bridge-artifact-flutter-3.44",
-            }
+        # Default bridge for every platform still on Flutter 3.24.5 (generated with 3.22.3).
+        # Changing its flutter-version needs .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+        # regenerated (see "Install flutter rust bridge deps").
+        # The second entry is the dedicated bridge for the Flutter 3.44 builds (Windows/macOS
+        # arm64, Linux riscv64); it runs in parallel, and its lock comes from
+        # .github/patches/flutter_3.44_pubspec.lock.diff (see the header of
+        # apply_flutter_3.44_source_patches.sh before changing flutter-version).
+        # windows-x64-only (green package) needs only the default bridge, so it is dropped there.
+        job: ${{ fromJSON(inputs.windows-x64-only && '[{"target":"x86_64-unknown-linux-gnu","os":"ubuntu-22.04","extra-build-args":"","flutter-version":"3.22.3","artifact-name":"bridge-artifact"}]' || '[{"target":"x86_64-unknown-linux-gnu","os":"ubuntu-22.04","extra-build-args":"","flutter-version":"3.22.3","artifact-name":"bridge-artifact"},{"target":"x86_64-unknown-linux-gnu","os":"ubuntu-22.04","extra-build-args":"","flutter-version":"3.44.9","artifact-name":"bridge-artifact-flutter-3.44"}]') }}
     steps:
+      - name: Check green package password secret
+        env:
+          GREEN_PACKAGE_PASSWORD: ${{ secrets.GREEN_PACKAGE_PASSWORD }}
+        shell: bash
+        run: |
+          if [ -z "$GREEN_PACKAGE_PASSWORD" ]; then
+            echo "::error::GREEN_PACKAGE_PASSWORD secret is not set; the green package cannot be built without it (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -118,6 +125,8 @@ jobs:
           pushd flutter && flutter pub get --enforce-lockfile && popd
 
       - name: Run flutter rust bridge
+        env:
+          GREEN_PACKAGE_PASSWORD: ${{ secrets.GREEN_PACKAGE_PASSWORD }}
         run: |
           ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
           cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h

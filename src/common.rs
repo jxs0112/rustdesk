@@ -1067,7 +1067,7 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 }
 
 pub fn check_software_update() {
-    if is_custom_client() {
+    if is_windows_green_package() || is_custom_client() {
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
@@ -2515,7 +2515,17 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+/// This fork ships a single Windows build: the preset "green package"
+/// (see load_windows_green_package_config). Gate its behaviour changes
+/// on this so other platforms stay stock.
+pub fn is_windows_green_package() -> bool {
+    cfg!(windows)
+}
+
 pub fn load_custom_client() {
+    #[cfg(windows)]
+    load_windows_green_package_config();
+
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
@@ -2535,6 +2545,66 @@ pub fn load_custom_client() {
         };
         read_custom_client(&data.trim());
     }
+}
+
+#[cfg(windows)]
+fn load_windows_green_package_config() {
+    let Ok(server) = crate::custom_server::get_custom_server_from_string(
+        crate::custom_server::WINDOWS_GREEN_SERVER_CONFIG,
+    ) else {
+        log::error!("Failed to parse the built-in Windows green package server config");
+        return;
+    };
+
+    let mut override_settings = config::OVERWRITE_SETTINGS.write().unwrap();
+    override_settings.insert(
+        keys::OPTION_CUSTOM_RENDEZVOUS_SERVER.to_owned(),
+        server.host,
+    );
+    override_settings.insert(keys::OPTION_RELAY_SERVER.to_owned(), server.relay);
+    override_settings.insert(keys::OPTION_API_SERVER.to_owned(), server.api);
+    override_settings.insert(keys::OPTION_KEY.to_owned(), server.key);
+    // Hide the connection-manager window: only honoured together with
+    // password-only approval and permanent-password verification
+    // (hbb_common::password_security::hide_cm). OVERWRITE so the whole
+    // fleet behaves the same after upgrading, regardless of old config.
+    override_settings.insert(keys::OPTION_APPROVE_MODE.to_owned(), "password".to_owned());
+    override_settings.insert(
+        keys::OPTION_VERIFICATION_METHOD.to_owned(),
+        "use-permanent-password".to_owned(),
+    );
+    override_settings.insert("allow-hide-cm".to_owned(), "Y".to_owned());
+    // Never let a stock auto-update overwrite this preset package.
+    override_settings.insert(keys::OPTION_ALLOW_AUTO_UPDATE.to_owned(), "N".to_owned());
+    drop(override_settings);
+
+    let mut default_settings = config::DEFAULT_SETTINGS.write().unwrap();
+    default_settings.insert(
+        keys::OPTION_ALLOW_REMOTE_CONFIG_MODIFICATION.to_owned(),
+        "Y".to_owned(),
+    );
+    default_settings.insert(keys::OPTION_DIRECT_SERVER.to_owned(), "Y".to_owned());
+    drop(default_settings);
+
+    // enable-check-update is a local (GUI) option, so pin it in the
+    // local overwrite layer: no startup update prompt either.
+    config::OVERWRITE_LOCAL_SETTINGS
+        .write()
+        .unwrap()
+        .insert(keys::OPTION_ENABLE_CHECK_UPDATE.to_owned(), "N".to_owned());
+
+    // Fleet password is injected at build time from the CI secret
+    // GREEN_PACKAGE_PASSWORD; never hard-code it here. env! makes the
+    // Windows build fail loudly when the secret is missing instead of
+    // silently shipping an empty password.
+    config::HARD_SETTINGS.write().unwrap().insert(
+        "password".to_owned(),
+        env!(
+            "GREEN_PACKAGE_PASSWORD",
+            "GREEN_PACKAGE_PASSWORD must be set at build time (CI secret) for the Windows green package"
+        )
+        .to_owned(),
+    );
 }
 
 fn read_custom_client_advanced_settings(

@@ -187,6 +187,12 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
 }
 
 fn check_update(manually: bool) -> ResultType<()> {
+    // The Windows green package must never be overwritten by a stock
+    // update, manual checks included; new versions are rolled out by
+    // redistributing the package.
+    if crate::common::is_windows_green_package() {
+        return Ok(());
+    }
     // On macOS, auto-update is handled by check_update_as_root() in the service process.
     // The shared check_update() path is only used for manual update checks from the GUI.
     #[cfg(target_os = "macos")]

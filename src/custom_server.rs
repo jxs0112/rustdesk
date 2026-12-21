@@ -9,6 +9,8 @@ use hbb_common::{
 };
 use serde_derive::{Deserialize, Serialize};
 
+pub const WINDOWS_GREEN_SERVER_CONFIG: &str = "=0nI9kES2EXMMFjVw0UQjxWTMtUZzM2KQN2ZTBXWnJFZ0FFdQhnRHlXRXVjToNnI6ISeltmIsIibj5yZjRHdh5CZy9yL6MHc0RHaiojIpBXYiwiIuNmLnNGd0FmLkJnI6ISehxWZyJCLi42Yuc2Y0RXYuQmciojI0N3boJye";
+
 #[derive(Debug, PartialEq, Default, Serialize, Deserialize, Clone)]
 pub struct CustomServer {
     #[serde(default)]
@@ -115,6 +117,19 @@ pub fn get_custom_server_from_string(s: &str) -> ResultType<CustomServer> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn test_windows_green_server_config() {
+        assert_eq!(
+            get_custom_server_from_string(WINDOWS_GREEN_SERVER_CONFIG).unwrap(),
+            CustomServer {
+                host: "rd.attcg.cn".to_owned(),
+                relay: "rd.attcg.cn".to_owned(),
+                api: "https://rd.attcg.cn".to_owned(),
+                key: "shN5WEyGFxPtQtdRgYpSgcP+c3eKLMlcAM0V1L1q6HI=".to_owned(),
+            }
+        );
+    }
 
     #[test]
     fn test_filename_license_string() {
